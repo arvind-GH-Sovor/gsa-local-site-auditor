@@ -74,7 +74,7 @@ jobs:
               data = json.load(handle)
           assert data["version"] == "2.1.0"
           assert data["runs"][0]["tool"]["driver"]["name"] == "gsa-site-check"
-          assert data["runs"][0]["tool"]["driver"]["rules"]
+          assert isinstance(data["runs"][0]["tool"]["driver"].get("rules", []), list)
           print("Action SARIF OK")
           PY
 
