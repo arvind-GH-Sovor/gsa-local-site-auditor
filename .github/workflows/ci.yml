@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -v
+      - name: CLI help smoke
+        run: python3 -m gsa_site_check --help > /dev/null
+
+  action-dogfood:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dogfood local composite action with Markdown and step summary
+        id: markdown
+        uses: ./
+        with:
+          file: tests/fixtures/good.html
+          format: markdown
+          fail-on: error
+          summary: "true"
+
+      - name: Verify Markdown action outputs and step summary
+        run: |
+          test "${{ steps.markdown.outputs.exit-code }}" = "0"
+          test -z "${{ steps.markdown.outputs.sarif-file }}"
+          test -s "$GITHUB_STEP_SUMMARY"
+          grep -q "Site check" "$GITHUB_STEP_SUMMARY"
+
+      - name: Dogfood local composite action with SARIF
+        id: sarif
+        uses: ./
+        with:
+          file: tests/fixtures/good.html
+          format: sarif
+          fail-on: error
+          summary: "false"
+
+      - name: Validate action SARIF output
+        env:
+          SARIF_FILE: ${{ steps.sarif.outputs.sarif-file }}
+        run: |
+          test "${{ steps.sarif.outputs.exit-code }}" = "0"
+          test -s "$SARIF_FILE"
+          python3 - <<'PY'
+          import json
+          import os
+          with open(os.environ["SARIF_FILE"], encoding="utf-8") as handle:
+              data = json.load(handle)
+          assert data["version"] == "2.1.0"
+          assert data["runs"][0]["tool"]["driver"]["name"] == "gsa-site-check"
+          assert data["runs"][0]["tool"]["driver"]["rules"]
+          print("Action SARIF OK")
+          PY
+
+      - name: Validate synthetic diff SARIF without uploading to Security tab
+        env:
+          SYNTHETIC_SARIF: ${{ runner.temp }}/synthetic-diff.sarif
+        run: |
+          set +e
+          python3 -m gsa_site_check examples/noindex-regression.html --diff examples/seo-contract.json --fail-on error --format sarif > "$SYNTHETIC_SARIF"
+          rc=$?
+          set -e
+          test "$rc" -eq 1
+          python3 - <<'PY'
+          import json
+          import os
+          with open(os.environ["SYNTHETIC_SARIF"], encoding="utf-8") as handle:
+              data = json.load(handle)
+          results = data["runs"][0]["results"]
+          assert results
+          assert data["runs"][0]["tool"]["driver"]["rules"]
+          for result in results:
+              location = result["locations"][0]["physicalLocation"]
+              uri = location["artifactLocation"]["uri"]
+              assert uri == "examples/seo-contract.json"
+              assert not uri.startswith(("http://", "https://"))
+              assert location["region"]["startLine"] == 1
+          print("Synthetic diff SARIF OK (fixture only; no upload-sarif)")
+          PY
+
+  package-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package build tools
+        run: python3 -m pip install --upgrade build twine
+      - name: Build distributions
+        run: python3 -m build
+      - name: Check package metadata
+        run: python3 -m twine check dist/*

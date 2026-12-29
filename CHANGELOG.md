@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Added GitHub Actions CI dogfooding workflow: unit tests, local composite action, SARIF structure checks and step-summary verification, without uploading synthetic fixture SARIF to the Security tab.
+- Added meta charset-aware decoding and wild-HTML edge tests: cp1252/meta charset, nested/reversed JSON-LD `@graph`, relative canonicals, robots wildcard/longest-match precedence and CDN challenge markers.
+- Refined SPA-shell heuristic to avoid a false positive on small static pages with a single external script.
+- Added `CITATION.cff` and `FIELD-NOTES.md` with synthetic/public-safe smoke observations.
+
 ## 0.2.0 - 2026-12-29
 
 - Added deploy-contract baselines: `--save-baseline` writes deterministic sorted-key `seo-contract.json`.

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Nested Graph Demo</title>
+  <meta name="description" content="Synthetic nested JSON-LD graph fixture.">
+  <link rel="canonical" href="https://example.test/nested">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        [
+          {
+            "@type": "FAQPage",
+            "@id": "https://example.test/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Do you bake sourdough?",
+                "acceptedAnswer": {"@type": "Answer", "text": "Yes."}
+              }
+            ]
+          }
+        ],
+        {
+          "@graph": [
+            {
+              "@type": "LocalBusiness",
+              "@id": "https://example.test/#business",
+              "name": "Example Local Bakery",
+              "telephone": "+1 555 010 0100",
+              "address": {
+                "@type": "PostalAddress",
+                "streetAddress": "123 Main St",
+                "addressLocality": "Example City",
+                "postalCode": "12345"
+              },
+              "aggregateRating": {
+                "@type": "AggregateRating",
+                "ratingValue": "4.9",
+                "reviewCount": "42"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Nested Graph Demo</h1>
+    <p>Example Local Bakery, 123 Main St, Example City, 12345. Call (555) 010-0100.</p>
+    <p>Rated 4.9 from 42 reviews. Do you bake sourdough?</p>
+  </main>
+</body>
+</html>

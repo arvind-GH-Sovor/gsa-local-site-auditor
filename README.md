@@ -1,5 +1,7 @@
 # gsa-site-check
 
+[![CI](https://github.com/arvind-GH-Sovor/gsa-local-site-auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/arvind-GH-Sovor/gsa-local-site-auditor/actions/workflows/ci.yml)
+
 > **Zero-dependency SEO and AI-readiness CI linter for the things that actually break in production: noindex drift, bad canonicals, ghost JSON-LD, edge-blocked AI crawlers, weak llms.txt and deploy regressions. No browser. No API keys. No fake visibility score.**
 
 `gsa-site-check` inspects one URL or local HTML file, saves/compares a small deploy contract, and returns JSON, Markdown or SARIF 2.1.0. Python 3.9+ standard library only; MIT licensed.
@@ -127,6 +129,8 @@ Bot groups:
 - `SKILL.md` — concise contract for coding agents
 - `.pre-commit-hooks.yaml` — local Python pre-commit hook
 - `action.yml` — composite GitHub Action
+- `FIELD-NOTES.md` — public-safe 2026-12-29 smoke observations
+- `CITATION.cff` — citation metadata
 
 SARIF artifact URIs are always repo-relative paths (the `--diff` contract path or local HTML file path), never raw `https://` URLs; the inspected remote URL appears in finding messages and `properties.targetUrl`.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 import time
 import urllib.error
@@ -43,8 +44,34 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _meta_charset(raw: bytes) -> str | None:
+    head = raw[:4096].decode("ascii", "ignore")
+    match = re.search(r"<meta[^>]+charset\s*=\s*[\"']?\s*([A-Za-z0-9._-]+)", head, re.I)
+    if not match:
+        match = re.search(
+            r"<meta[^>]+content\s*=\s*[\"'][^\"']*charset=([A-Za-z0-9._-]+)",
+            head, re.I,
+        )
+    if not match:
+        return None
+    charset = match.group(1)
+    try:
+        codecs.lookup(charset)
+        return charset
+    except LookupError:
+        return None
+
+
 def _decode(raw: bytes, charset: str | None = None) -> str:
-    return raw.decode(charset or "utf-8", "replace")
+    chosen = charset
+    if chosen:
+        try:
+            codecs.lookup(chosen)
+        except LookupError:
+            chosen = None
+    if not chosen:
+        chosen = _meta_charset(raw)
+    return raw.decode(chosen or "utf-8", "replace")
 
 
 def _header_values(headers, name: str) -> list[str]:
@@ -220,7 +247,11 @@ def _spa_shell_state(parsed_page) -> dict:
     warning = bool(
         parsed_page.script_count > 0
         and visible_chars < 250
-        and script_weight >= max(300, visible_chars * 2)
+        and (
+            (parsed_page.script_count >= 2 and script_weight >= max(300, visible_chars * 2))
+            or (parsed_page.inline_script_chars >= 1000 and script_weight >= max(1000, visible_chars * 2))
+            or (visible_chars < 40 and script_weight >= 300)
+        )
     )
     return {
         "warning": warning,
