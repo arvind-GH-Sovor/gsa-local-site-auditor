@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "gsa-site-check",
+          "version": "0.2.0",
+          "informationUri": "https://github.com/arvind-GH-Sovor/gsa-local-site-auditor",
+          "rules": [
+            {
+              "id": "nofollow_introduced",
+              "name": "nofollow_introduced",
+              "shortDescription": {
+                "text": "nofollow_introduced"
+              },
+              "fullDescription": {
+                "text": "gsa-site-check finding rule: nofollow_introduced"
+              }
+            },
+            {
+              "id": "noindex_introduced",
+              "name": "noindex_introduced",
+              "shortDescription": {
+                "text": "noindex_introduced"
+              },
+              "fullDescription": {
+                "text": "gsa-site-check finding rule: noindex_introduced"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "noindex_introduced",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "https://example.test/: New noindex directive introduced (meta robots or X-Robots-Tag)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/seo-contract.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "targetUrl": "https://example.test/",
+            "severity": "error",
+            "field": "robots.noindex"
+          }
+        },
+        {
+          "ruleId": "nofollow_introduced",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "https://example.test/: New nofollow directive introduced."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/seo-contract.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "targetUrl": "https://example.test/",
+            "severity": "warn",
+            "field": "robots.nofollow"
+          }
+        }
+      ]
+    }
+  ]
+}

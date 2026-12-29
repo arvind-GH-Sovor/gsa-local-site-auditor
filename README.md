@@ -1,83 +1,134 @@
 # gsa-site-check
 
-A small MIT-licensed Python CLI for inspecting one URL or local HTML file against five common single-page technical signals, with an optional `/llms.txt` check.
+> **Zero-dependency SEO and AI-readiness CI linter for the things that actually break in production: noindex drift, bad canonicals, ghost JSON-LD, edge-blocked AI crawlers, weak llms.txt and deploy regressions. No browser. No API keys. No fake visibility score.**
 
-**Scope:** this is a technical inspection helper only. It is **not** an authority score, ranking predictor, or AI-visibility guarantee. It checks one page at a time and does not crawl a site.
+`gsa-site-check` inspects one URL or local HTML file, saves/compares a small deploy contract, and returns JSON, Markdown or SARIF 2.1.0. Python 3.9+ standard library only; MIT licensed.
 
-## What it checks
+## Quick start: deploy-contract diff
 
-| Check | What is reported |
-|---|---|
-| H1 | Number of H1 headings and the first H1 text |
-| Meta description | Presence, length and excerpt |
-| JSON-LD schema | Number of valid JSON-LD blocks and observed `@type` values |
-| Canonical | Canonical `<link>` target(s) |
-| Response time | HTTP TTFB and total request time for URL targets |
-| `llms.txt` (optional) | `/llms.txt` HTTP status, Markdown heading count and Markdown link count |
+```bash
+gsa-site-check https://example.test/ --save-baseline seo-contract.json
+gsa-site-check https://example.test/ --diff seo-contract.json --fail-on error --format markdown
+```
 
-For `response_time`, URL targets are marked `PASS` or `WARN` against the configurable `--slow-response-ms` threshold (default 2000 ms). Local HTML files report `NOT_APPLICABLE` because there is no network response time. The check reports measured timings; a `WARN` is not a ranking or speed grade.
+## GitHub Action
+
+```yaml
+- uses: arvind-GH-Sovor/gsa-local-site-auditor@v0.2.0
+  with:
+    url: https://example.test/
+    diff: seo-contract.json
+    fail-on: error
+    format: markdown
+```
+
+The action uses the runner's system `python3`; no setup action or package install is required.
 
 ## Install and run
 
-Requires Python 3.9 or newer. There are no runtime dependencies outside the standard library.
+The package name is `gsa-local-site-auditor`; the CLI command is `gsa-site-check`. Python 3.9 or newer, no runtime dependencies.
 
-From this directory:
+```bash
+# Straight from the tagged GitHub release (no PyPI needed):
+uvx --from git+https://github.com/arvind-GH-Sovor/gsa-local-site-auditor.git@v0.2.0 gsa-site-check tests/fixtures/good.html --format markdown
+
+# Once published to PyPI:
+uvx --from gsa-local-site-auditor gsa-site-check https://example.test/
+pipx run --spec gsa-local-site-auditor gsa-site-check https://example.test/
+```
+
+Or from a checkout:
 
 ```bash
 python3 -m pip install .
 gsa-site-check tests/fixtures/good.html --format markdown
-```
-
-Or run directly from a checkout without installing:
-
-```bash
 python3 -m gsa_site_check tests/fixtures/good.html
-python3 -m gsa_site_check tests/fixtures/missing.html --format markdown
 ```
 
-Inspect a public URL and optionally check `/llms.txt`:
+## What it checks
+
+| Area | What is reported |
+|---|---|
+| Deploy contract | HTTP status, redirect chain and final URL, title, meta robots and `X-Robots-Tag`, canonical/self-canonical/drift, H1 count and first H1, meta description and length, JSON-LD block/parse/type state, TTFB/total ms, SPA-shell warning, optional `llms.txt` state |
+| Contract diff | Deterministic findings with error/warn severity, baseline/current values, stable exit codes, Markdown summary |
+| SARIF | SARIF 2.1.0 with repo-relative artifact locations and inspected URL in message/properties |
+| Ghost schema | Opt-in warn-only JSON-LD vs visible-text checks: telephone, address fields, FAQPage questions, aggregateRating, malformed/dangling `@id`, malformed `sameAs`; optional capped sameAs probe |
+| Edge AI bots | Opt-in, authorized-use-only probe comparing robots.txt rules with live HTTP responses for search/citation, user-fetch, agentic-browser and training bots |
+| `llms.txt` | Best-practice shape check (not a formal standard): status, Content-Type, H1/H2 structure, blockquote summary, link types and `/llms-full.txt` probe |
+| Core signals | H1, meta description, valid JSON-LD presence/types, canonical, TTFB/total response time |
+
+### Diff severity defaults
+
+- **Error:** HTTP >= 400; newly introduced `noindex` (meta or header); lost canonical or cross-origin/staging canonical drift; lost H1; dropped JSON-LD `@type` or newly invalid JSON-LD; lost `/llms.txt` when baselined as present.
+- **Warn:** title or meta description change/removal; redirect-chain change; timing regression over thresholds; newly introduced `nofollow`/`nosnippet`; SPA-shell warning; `llms.txt` best-practice warnings; ghost-schema warnings; AI-bot edge-trap warnings.
+
+## Flags
+
+| Flag | Purpose |
+|---|---|
+| `TARGET [TARGET ...]` | One HTTP(S) URL or local HTML file (multiple local HTML files are supported for simple checks) |
+| `--save-baseline PATH` | Write deterministic sorted-key `seo-contract.json` |
+| `--diff PATH` | Compare against a baseline contract; default `--fail-on` becomes `error` |
+| `--fail-on error\|warn\|none` | Finding threshold; default `error` with `--diff`, else `none` |
+| `--format json\|markdown\|sarif` | Output format (default `json`) |
+| `--summary-out PATH` | Write Markdown report to a file |
+| `--github-step-summary` | Append Markdown report to `$GITHUB_STEP_SUMMARY` |
+| `--max-time-ms INT` | Absolute total/TTFB threshold in ms |
+| `--max-time-regression-pct FLOAT` | Maximum TTFB/total regression percentage vs baseline |
+| `--llms-txt` | Best-practice `llms.txt` shape check plus single `/llms-full.txt` probe |
+| `--check-schema-consistency` | Warn-only ghost-schema / visible-text consistency checks |
+| `--check-sameas` | Probe up to 5 valid `sameAs` URLs (HEAD, GET fallback on 403/405; no aggressive retries) |
+| `--check-ai-bots` | Opt-in authorized-use-only AI-bot edge probe |
+| `--bot-delay-ms INT` | Delay between bot probes (default 250 ms) |
+| `--slow-response-ms INT` | Legacy response-time WARN threshold (default 2000 ms) |
+| `--timeout SECONDS` | HTTP timeout per request (default 15) |
+| `--user-agent STRING` | Outbound User-Agent header |
+| `--version` | Print version |
+
+## Exit codes
+
+- `0` = pass: no findings meeting `--fail-on`
+- `1` = finding threshold met (`--fail-on error` or `warn`)
+- `2` = usage, IO, network or invalid-baseline error
+
+## Schema consistency (opt-in)
 
 ```bash
-gsa-site-check https://example.test/ --llms-txt --format json
-gsa-site-check https://example.test/ --llms-txt --format markdown --slow-response-ms 1500
+gsa-site-check https://example.test/ --check-schema-consistency --check-sameas
 ```
 
-Options:
+Warnings are always warnings, never automatic errors. Visible text is built after stripping `<script>`, `<style>`, `<noscript>`, HTML comments and decoding entities. Telephone matching normalizes digits and country-code variants; FAQ, address, rating, `@id` and `sameAs` checks stay conservative and explain any mismatch in plain text.
 
-```text
---llms-txt              also check /llms.txt status and basic Markdown format (URL targets only)
---format json|markdown  output format (default: json)
---timeout SECONDS       HTTP timeout (default: 15)
---slow-response-ms MS   total response time WARN threshold (default: 2000)
---user-agent STRING     outbound User-Agent header
---version               print version
-```
+## AI-bot edge probe (opt-in, authorized use only)
 
-The command exits `0` after a completed inspection, even when checks fail, and exits `2` for an invalid or unreachable target. Use the JSON fields in scripts if you need to gate on specific checks.
+`--check-ai-bots` sends one baseline request plus one request per HTTP-capable bot (default 250 ms delay, no retries). It parses robots.txt per-group rules with longest-match precedence and reports the live status, body-size delta and challenge markers.
 
-## Output
+**Authorized-use-only probe: run only on domains you own or are explicitly authorized to test.**
 
-JSON output includes the target, source type, HTTP status, final URL, UTC fetch timestamp, timings, individual checks and a summary count. Markdown output renders the same checks as a table. This sample was generated offline from `tests/fixtures/good.html` and `tests/fixtures/llms-good.txt` using a temporary localhost fixture server, with zero external network requests:
+**Caveat:** UA-declared probe only. Detects user-agent-based and edge-response differences. It does not verify IP-allowlist or server-log behavior; cross-check vendor IP feeds (e.g., openai.com/gptbot.json, openai.com/searchbot.json, openai.com/chatgpt-user.json, perplexity.ai/perplexitybot.json, claude.com/.well-known/sail).
 
-```text
-# Site check: http://127.0.0.1:8765/good.html
+Bot groups:
 
-- Source: url
-- Final URL: http://127.0.0.1:8765/good.html
-- HTTP status: 200
-- Fetched at UTC: 2026-12-29T11:58:27.255174+00:00
+- Search/citation: `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `Googlebot`, `Applebot`
+- User fetch: `ChatGPT-User`, `Claude-User`, `Perplexity-User` (robots.txt may not govern user-initiated fetches)
+- Agentic browser: `Claude-Agent`
+- Training / robots-only: `GPTBot` (robots + HTTP UA), `Google-Extended` (robots.txt token only; never sent as an HTTP User-Agent; does not govern Google Search or AI Overviews)
 
-| Check | Status | Detail |
-|---|---|---|
-| H1 | PASS | 1 H1 found; first: Example Local Bakery |
-| Meta description | PASS | 56 characters; Synthetic demo page used to test the local site auditor. |
-| JSON-LD schema | PASS | 1 valid JSON-LD block(s); types: Bakery |
-| Canonical | PASS | https://example.test/ |
-| Response time | PASS | TTFB 19.7 ms; total 19.7 ms (threshold 2000 ms). |
-| llms.txt | PASS | HTTP 200; 2 Markdown heading(s), 2 Markdown link(s); 1.1 ms. |
-```
+## `llms.txt` best-practice check
 
-The `llms.txt` check requires an HTTP response with at least one Markdown heading (`#` through `######`) and one Markdown link (`[label](url)`). It is a basic format check, not a full Markdown or llms.txt specification validator.
+`--llms-txt` is a best-practice shape check, not a formal standard validator. It reports HTTP status, Content-Type, single H1, blockquote summary, H2 sections, valid Markdown links, warnings for `mailto:` links, relative links and prose-only files, plus one `/llms-full.txt` probe for URL targets.
+
+## Examples and agent usage
+
+- `examples/seo-contract.json` — synthetic baseline contract for `example.test`
+- `examples/noindex-regression.html` — synthetic regression fixture
+- `examples/sample-diff.md` — sample Markdown diff output
+- `examples/report.sarif` — sample SARIF 2.1.0 report
+- `SKILL.md` — concise contract for coding agents
+- `.pre-commit-hooks.yaml` — local Python pre-commit hook
+- `action.yml` — composite GitHub Action
+
+SARIF artifact URIs are always repo-relative paths (the `--diff` contract path or local HTML file path), never raw `https://` URLs; the inspected remote URL appears in finding messages and `properties.targetUrl`.
 
 ## Development and tests
 
@@ -85,20 +136,20 @@ The `llms.txt` check requires an HTTP response with at least one Markdown headin
 python3 -m unittest discover -s tests -v
 ```
 
-Tests and README examples use only synthetic fixtures in `tests/fixtures/`. The HTTP test uses a temporary localhost server and makes no external network request.
+Tests use synthetic fixtures and a temporary localhost server only; no external network requests. See `CONTRIBUTING.md` for scope and data rules.
 
 ## Limitations
 
-- Static HTML only: no JavaScript execution, browser rendering or authenticated pages.
-- One URL or one local file per run; no site crawl and no bulk dataset.
-- Checks presence and basic structure; they do not prove content quality, legal compliance, indexation, ranking or AI citation.
-- Response time is a single request observation, not a field performance or Core Web Vitals measurement.
-- Use only on URLs or files you are authorized to inspect and follow the target site's terms and robots policy.
+- Static HTML only; no JavaScript rendering, browser automation, authentication or site crawling.
+- Single-page checks; multiple local files are for simple per-file checks.
+- Schema consistency and AI-bot probes are conservative heuristics, not legal, security, server-log or IP-allowlist verification.
+- `llms.txt` and response-time checks are not ranking, traffic, AI-citation or performance guarantees.
+- Use only on assets you are authorized to inspect and follow the target site's terms and robots policy.
 
 ## Background
 
 For a public example of a single-page technical benchmark that reports these five signals alongside other checks, see [State of US Trade Websites 2026](https://guidedsuccessacademy.com/state-of-us-trade-websites-2026/). That page is background only; this tool is independent and does not publish or bundle that benchmark's data.
 
-## Contributing and license
+## License
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Released under the [MIT License](LICENSE).
+MIT. See [LICENSE](LICENSE) and [CHANGELOG.md](CHANGELOG.md).

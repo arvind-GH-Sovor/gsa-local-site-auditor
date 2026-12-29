@@ -1,0 +1,5 @@
+## Pages
+
+> Synthetic fixture without an H1.
+
+- [Home](https://example.test/)

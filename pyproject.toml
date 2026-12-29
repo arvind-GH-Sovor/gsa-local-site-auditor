@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gsa-local-site-auditor"
-version = "0.1.0"
-description = "Single-page technical inspection CLI for H1, meta description, JSON-LD schema, canonical, response time and optional llms.txt."
+version = "0.2.0"
+description = "Zero-dependency single-page SEO and AI-readiness CI linter with deploy-contract diff, SARIF, llms.txt, schema consistency and opt-in AI-bot probe."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

@@ -1,0 +1,8 @@
+# Example Site
+
+> Synthetic fixture with mailto and relative links.
+
+## Pages
+
+- [Contact](mailto:hello)
+- [About](/about/)

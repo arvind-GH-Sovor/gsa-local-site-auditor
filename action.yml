@@ -1,0 +1,110 @@
+name: gsa-site-check
+description: Zero-dependency single-page SEO and AI-readiness CI linter with deploy-contract diff and SARIF output.
+author: GSA Growth
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  url:
+    description: HTTP(S) URL to inspect.
+    required: false
+    default: ""
+  file:
+    description: Local HTML file to inspect (alternative to url).
+    required: false
+    default: ""
+  diff:
+    description: Path to a seo-contract.json baseline for deploy-contract diffing.
+    required: false
+    default: ""
+  fail-on:
+    description: Finding threshold (error, warn or none).
+    required: false
+    default: ""
+  format:
+    description: Output format (markdown, json or sarif).
+    required: false
+    default: markdown
+  llms-txt:
+    description: Enable best-practice llms.txt shape check and /llms-full.txt probe.
+    required: false
+    default: "false"
+  check-schema-consistency:
+    description: Enable warn-only JSON-LD versus visible-text consistency checks.
+    required: false
+    default: "false"
+  check-ai-bots:
+    description: Enable opt-in authorized-use-only edge/WAF AI-bot probe.
+    required: false
+    default: "false"
+  summary:
+    description: Write Markdown summary and append to GitHub step summary.
+    required: false
+    default: "true"
+
+outputs:
+  exit-code:
+    description: CLI exit code (0 pass, 1 finding threshold met, 2 error).
+    value: ${{ steps.run.outputs.exit-code }}
+  sarif-file:
+    description: SARIF output file path when format is sarif; empty otherwise.
+    value: ${{ steps.run.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_FILE: ${{ inputs.file }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_LLMS_TXT: ${{ inputs.llms-txt }}
+        INPUT_CHECK_SCHEMA_CONSISTENCY: ${{ inputs.check-schema-consistency }}
+        INPUT_CHECK_AI_BOTS: ${{ inputs.check-ai-bots }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+      run: |
+        set +e
+        args=()
+        target_count=0
+        if [ -n "${INPUT_URL:-}" ]; then
+          args+=("$INPUT_URL")
+          target_count=$((target_count + 1))
+        fi
+        if [ -n "${INPUT_FILE:-}" ]; then
+          args+=("$INPUT_FILE")
+          target_count=$((target_count + 1))
+        fi
+        if [ "$target_count" -ne 1 ]; then
+          echo "gsa-site-check: provide exactly one of url or file" >&2
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"
+          echo "sarif-file=" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
+        if [ -n "${INPUT_DIFF:-}" ]; then args+=(--diff "$INPUT_DIFF"); fi
+        if [ -n "${INPUT_FAIL_ON:-}" ]; then args+=(--fail-on "$INPUT_FAIL_ON"); fi
+        format="${INPUT_FORMAT:-markdown}"
+        args+=(--format "$format")
+        if [ "${INPUT_LLMS_TXT:-false}" = "true" ]; then args+=(--llms-txt); fi
+        if [ "${INPUT_CHECK_SCHEMA_CONSISTENCY:-false}" = "true" ]; then args+=(--check-schema-consistency); fi
+        if [ "${INPUT_CHECK_AI_BOTS:-false}" = "true" ]; then args+=(--check-ai-bots); fi
+        if [ "${INPUT_SUMMARY:-true}" = "true" ]; then
+          args+=(--summary-out "$RUNNER_TEMP/gsa-site-check-summary.md")
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then args+=(--github-step-summary); fi
+        fi
+        sarif_file=""
+        if [ "$format" = "sarif" ]; then
+          sarif_file="$RUNNER_TEMP/gsa-site-check.sarif"
+          python3 -m gsa_site_check "${args[@]}" > "$sarif_file"
+          code=$?
+        else
+          python3 -m gsa_site_check "${args[@]}"
+          code=$?
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "sarif-file=$sarif_file" >> "$GITHUB_OUTPUT"
+        exit "$code"

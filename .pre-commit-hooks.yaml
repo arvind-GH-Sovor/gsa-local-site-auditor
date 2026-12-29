@@ -1,0 +1,7 @@
+- id: gsa-site-check
+  name: gsa-site-check
+  description: Run single-page H1, meta description, JSON-LD, canonical and response-time checks on staged HTML files.
+  entry: gsa-site-check --format markdown --fail-on error
+  language: python
+  types: [html]
+  require_serial: true

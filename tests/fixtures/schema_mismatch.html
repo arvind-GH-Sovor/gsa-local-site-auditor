@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Schema Consistency Demo</title>
+  <meta name="description" content="Synthetic fixture for schema consistency warnings.">
+  <link rel="canonical" href="https://example.test/schema">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "LocalBusiness",
+          "@id": "https://example.test/#business",
+          "name": "Example Local Bakery",
+          "telephone": "+1 555 010 0100",
+          "address": {
+            "@type": "PostalAddress",
+            "streetAddress": "123 Main St",
+            "addressLocality": "Example City",
+            "postalCode": "12345"
+          },
+          "aggregateRating": {
+            "@type": "AggregateRating",
+            "ratingValue": "4.9",
+            "reviewCount": "42"
+          }
+        },
+        {
+          "@type": "LocalBusiness",
+          "telephone": "+1 555 0199",
+          "address": {
+            "@type": "PostalAddress",
+            "streetAddress": "999 Missing Way"
+          }
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://example.test/#faq",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Do you offer gluten-free cakes?",
+              "acceptedAnswer": {"@type": "Answer", "text": "Yes."}
+            }
+          ]
+        },
+        {"@id": "#missing"},
+        {"@id": "not a valid id"}
+      ]
+    }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Schema Consistency Demo</h1>
+    <p>Call us at (555) 010-0100. Example Local Bakery, 123 Main St, Example City, 12345.</p>
+    <p>Rated 4.9 from 42 reviews.</p>
+  </main>
+</body>
+</html>

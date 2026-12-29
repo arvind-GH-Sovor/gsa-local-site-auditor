@@ -1,0 +1,56 @@
+{
+  "canonical": {
+    "href": "https://example.test/",
+    "hrefs": [
+      "https://example.test/"
+    ],
+    "present": true,
+    "self_canonical": true
+  },
+  "final_url": "https://example.test/",
+  "h1": {
+    "count": 1,
+    "first": "Example Local Bakery"
+  },
+  "http_status": 200,
+  "json_ld": {
+    "block_count": 1,
+    "invalid_blocks": 0,
+    "invalid_messages": [],
+    "types": [
+      "Bakery"
+    ],
+    "valid_blocks": 1
+  },
+  "llms_txt": null,
+  "meta_description": {
+    "content": "Synthetic demo page used to test the local site auditor.",
+    "length": 56,
+    "present": true
+  },
+  "redirect_chain": [],
+  "robots": {
+    "directives": [],
+    "meta": [],
+    "nofollow": false,
+    "noindex": false,
+    "nosnippet": false,
+    "x_robots_tag": []
+  },
+  "schema": "gsa-site-check-contract-v1",
+  "source": "url",
+  "spa_shell": {
+    "external_script_count": 0,
+    "inline_script_chars": 0,
+    "ratio": 0.0,
+    "script_count": 0,
+    "visible_text_chars": 107,
+    "warning": false
+  },
+  "target": "https://example.test/",
+  "timings": {
+    "total_ms": 245.0,
+    "ttfb_ms": 120.0
+  },
+  "title": "Example Local Bakery"
+}

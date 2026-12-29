@@ -1,0 +1,7 @@
+# Example Site
+
+> Synthetic prose-only fixture.
+
+## Pages
+
+This file contains prose only and no links.

@@ -8,15 +8,16 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 from . import __version__
-from .parser import analyze_json_ld, parse_html
+from .ai_bots import check_ai_bots
+from .llms import check_llms_txt, parse_llms_txt  # noqa: F401
+from .parser import analyze_json_ld, parse_html, parse_json_ld_blocks
+from .schema_checks import check_schema_consistency
 
 MAX_BYTES = 5 * 1024 * 1024
 DEFAULT_USER_AGENT = f"gsa-site-check/{__version__}"
-HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S", re.M)
-LINK_RE = re.compile(r"\[[^\]\n]+\]\([^)\s]+\)")
 
 CHECK_LABELS = {
     "h1": "H1",
@@ -26,10 +27,16 @@ CHECK_LABELS = {
     "response_time": "Response time",
     "llms_txt": "llms.txt",
 }
+REDIRECT_CODES = {301, 302, 303, 307, 308}
 
 
 class TargetError(ValueError):
     """Raised when a target cannot be read or fetched."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
 
 
 def utc_now() -> str:
@@ -40,55 +47,100 @@ def _decode(raw: bytes, charset: str | None = None) -> str:
     return raw.decode(charset or "utf-8", "replace")
 
 
-def _fetch_url(url: str, timeout: float, user_agent: str) -> dict:
-    request = urllib.request.Request(
+def _header_values(headers, name: str) -> list[str]:
+    if headers is None:
+        return []
+    values: list[str] = []
+    try:
+        get_all = getattr(headers, "get_all", None)
+        if callable(get_all):
+            values = [str(item) for item in (get_all(name) or [])]
+        else:
+            value = headers.get(name)
+            if value:
+                values = [str(value)]
+    except Exception:
+        values = []
+    return values
+
+
+def _single_request(url: str, timeout: float, user_agent: str):
+    req = urllib.request.Request(
         url,
         headers={"User-Agent": user_agent, "Accept": "text/html,application/xhtml+xml"},
     )
+    opener = urllib.request.build_opener(_NoRedirect())
     start = time.perf_counter()
     try:
-        response = urllib.request.urlopen(request, timeout=timeout)
+        response = opener.open(req, timeout=timeout)
+        ttfb_ms = (time.perf_counter() - start) * 1000.0
+        status = int(getattr(response, "status", 200) or 200)
+        headers = response.headers
+        raw = response.read(MAX_BYTES)
+        response.close()
+        return status, headers, raw, None, ttfb_ms
     except urllib.error.HTTPError as error:
         ttfb_ms = (time.perf_counter() - start) * 1000.0
+        status = int(error.code)
+        headers = error.headers
+        raw = b""
+        if status not in REDIRECT_CODES:
+            try:
+                raw = error.read(MAX_BYTES)
+            except Exception:
+                raw = b""
         try:
-            raw = error.read(MAX_BYTES)
-            charset = error.headers.get_content_charset() if error.headers else None
-            body = _decode(raw, charset)
-            final_url = error.geturl() or url
-            status = int(error.code)
-        except Exception as read_error:  # noqa: BLE001
-            raise TargetError(f"could not read error response: {read_error}") from read_error
-        total_ms = (time.perf_counter() - start) * 1000.0
-        return {
-            "source": "url",
-            "target": url,
-            "final_url": final_url,
-            "http_status": status,
-            "html": body,
-            "ttfb_ms": ttfb_ms,
-            "total_ms": total_ms,
-            "fetched_at_utc": utc_now(),
-        }
+            error.close()
+        except Exception:
+            pass
+        return status, headers, raw, None, ttfb_ms
     except Exception as error:  # noqa: BLE001
-        raise TargetError(f"could not fetch URL: {error}") from error
+        return None, None, b"", str(error)[:200], None
 
-    ttfb_ms = (time.perf_counter() - start) * 1000.0
-    try:
-        raw = response.read(MAX_BYTES)
-        charset = response.headers.get_content_charset() if response.headers else None
-        final_url = response.geturl() or url
-        status = int(getattr(response, "status", 200) or 200)
-    finally:
-        response.close()
+
+def _fetch_url(url: str, timeout: float, user_agent: str) -> dict:
+    current = url
+    chain: list[dict] = []
+    seen: set[str] = set()
+    start = time.perf_counter()
+    ttfb_ms = None
+    final_status = None
+    final_headers = None
+    final_raw = b""
+    for _ in range(11):
+        if current in seen:
+            raise TargetError("redirect loop detected")
+        seen.add(current)
+        status, headers, raw, error, first_ttfb = _single_request(current, timeout, user_agent)
+        if error is not None or status is None:
+            raise TargetError(f"could not fetch URL: {error or 'no response'}")
+        if ttfb_ms is None and first_ttfb is not None:
+            ttfb_ms = first_ttfb
+        location = headers.get("Location") if headers is not None else None
+        if status in REDIRECT_CODES and location:
+            next_url = urljoin(current, str(location))
+            chain.append({"url": current, "status": status, "location": next_url})
+            current = next_url
+            continue
+        final_status = status
+        final_headers = headers
+        final_raw = raw
+        break
+    else:
+        raise TargetError("too many redirects")
     total_ms = (time.perf_counter() - start) * 1000.0
+    charset = final_headers.get_content_charset() if final_headers is not None else None
     return {
         "source": "url",
         "target": url,
-        "final_url": final_url,
-        "http_status": status,
-        "html": _decode(raw, charset),
+        "final_url": current,
+        "http_status": final_status,
+        "headers": final_headers,
+        "x_robots_tag": _header_values(final_headers, "X-Robots-Tag"),
+        "html": _decode(final_raw, charset),
         "ttfb_ms": ttfb_ms,
         "total_ms": total_ms,
+        "redirect_chain": chain,
         "fetched_at_utc": utc_now(),
     }
 
@@ -103,9 +155,12 @@ def _read_local(path: Path) -> dict:
         "target": str(path),
         "final_url": str(path.resolve()),
         "http_status": None,
+        "headers": None,
+        "x_robots_tag": [],
         "html": _decode(raw),
         "ttfb_ms": None,
         "total_ms": None,
+        "redirect_chain": [],
         "fetched_at_utc": utc_now(),
     }
 
@@ -123,63 +178,57 @@ def load_target(target: str, timeout: float = 15.0, user_agent: str = DEFAULT_US
     raise TargetError("target must be an http(s) URL or an existing local HTML file")
 
 
-def parse_llms_txt(text: str) -> dict:
-    """Basic Markdown shape check for an llms.txt body."""
-    heading_count = len(HEADING_RE.findall(text or ""))
-    link_count = len(LINK_RE.findall(text or ""))
-    non_empty = bool((text or "").strip())
+def normalize_link(href: str, base_url: str | None = None) -> str:
+    raw = str(href or "").strip()
+    if not raw:
+        return ""
+    if base_url and not urlparse(raw).scheme:
+        raw = urljoin(base_url, raw)
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+        path = parsed.path or "/"
+        if len(path) > 1:
+            path = path.rstrip("/")
+        return urlunparse((parsed.scheme.lower(), parsed.netloc.lower(), path, "", parsed.query, ""))
+    return raw
+
+
+def _robots_state(meta_values: list[str], header_values: list[str]) -> dict:
+    directives: set[str] = set()
+    for value in meta_values + header_values:
+        for token in re.findall(r"[a-z-]+", str(value or "").lower()):
+            if token:
+                directives.add(token)
     return {
-        "non_empty": non_empty,
-        "heading_count": heading_count,
-        "link_count": link_count,
-        "format_ok": non_empty and heading_count >= 1 and link_count >= 1,
+        "meta": list(meta_values),
+        "x_robots_tag": list(header_values),
+        "directives": sorted(directives),
+        "noindex": "noindex" in directives or "none" in directives,
+        "nofollow": "nofollow" in directives or "none" in directives,
+        "nosnippet": "nosnippet" in directives,
     }
 
 
-def check_llms_txt(base_url: str, timeout: float, user_agent: str) -> dict:
-    parsed = urlparse(base_url)
-    llms_url = urlunparse((parsed.scheme, parsed.netloc, "/llms.txt", "", "", ""))
-    request = urllib.request.Request(
-        llms_url,
-        headers={"User-Agent": user_agent, "Accept": "text/plain,text/markdown,*/*"},
+def _spa_shell_state(parsed_page) -> dict:
+    visible_chars = len(parsed_page.visible_text or "")
+    script_weight = (
+        parsed_page.inline_script_chars
+        + parsed_page.external_script_count * 300
+        + parsed_page.script_count * 100
     )
-    start = time.perf_counter()
-    try:
-        response = urllib.request.urlopen(request, timeout=timeout)
-        status = int(getattr(response, "status", 200) or 200)
-        charset = response.headers.get_content_charset() if response.headers else None
-        body = _decode(response.read(MAX_BYTES), charset)
-        response.close()
-    except urllib.error.HTTPError as error:
-        return {
-            "status": "fail",
-            "detail": f"GET {llms_url} returned HTTP {error.code}.",
-            "url": llms_url,
-            "http_status": int(error.code),
-        }
-    except Exception as error:  # noqa: BLE001
-        return {
-            "status": "fail",
-            "detail": f"GET {llms_url} failed: {error}",
-            "url": llms_url,
-            "http_status": None,
-        }
-    elapsed_ms = (time.perf_counter() - start) * 1000.0
-    shape = parse_llms_txt(body)
-    ok = status == 200 and shape["format_ok"]
-    detail = (
-        f"HTTP {status}; {shape['heading_count']} Markdown heading(s), "
-        f"{shape['link_count']} Markdown link(s); {elapsed_ms:.1f} ms."
+    ratio = round(script_weight / max(visible_chars, 1), 2)
+    warning = bool(
+        parsed_page.script_count > 0
+        and visible_chars < 250
+        and script_weight >= max(300, visible_chars * 2)
     )
-    if not shape["format_ok"]:
-        detail += " Needs at least one heading and one Markdown link."
     return {
-        "status": "pass" if ok else "fail",
-        "detail": detail,
-        "url": llms_url,
-        "http_status": status,
-        "heading_count": shape["heading_count"],
-        "link_count": shape["link_count"],
+        "warning": warning,
+        "script_count": parsed_page.script_count,
+        "inline_script_chars": parsed_page.inline_script_chars,
+        "external_script_count": parsed_page.external_script_count,
+        "visible_text_chars": visible_chars,
+        "ratio": ratio,
     }
 
 
@@ -187,14 +236,20 @@ def inspect_target(
     target: str,
     *,
     check_llms_txt_flag: bool = False,
+    check_schema_consistency_flag: bool = False,
+    check_sameas: bool = False,
+    check_ai_bots_flag: bool = False,
+    bot_delay_ms: int = 250,
     timeout: float = 15.0,
     slow_response_ms: int = 2000,
+    max_time_ms: int | None = None,
     user_agent: str = DEFAULT_USER_AGENT,
 ) -> dict:
     """Fetch or read target HTML and return check results."""
     fetched = load_target(target, timeout=timeout, user_agent=user_agent)
     parsed_page = parse_html(fetched["html"])
     schema = analyze_json_ld(parsed_page.json_ld_blocks)
+    json_ld_values = parse_json_ld_blocks(parsed_page.json_ld_blocks)
 
     checks: dict[str, dict] = {}
     h1_count = len(parsed_page.h1_texts)
@@ -248,11 +303,21 @@ def inspect_target(
             "valid_blocks": 0,
         }
 
+    base_for_links = fetched["final_url"] if fetched["source"] == "url" else None
+    canonical_hrefs = [normalize_link(href, base_for_links) for href in parsed_page.canonicals]
+    primary_canonical = canonical_hrefs[0] if canonical_hrefs else None
+    if fetched["source"] == "url" and primary_canonical:
+        self_canonical = normalize_link(primary_canonical) == normalize_link(fetched["final_url"])
+    elif fetched["source"] == "local_file" and primary_canonical:
+        self_canonical = None
+    else:
+        self_canonical = False if fetched["source"] == "url" else None
+
     if parsed_page.canonicals:
         checks["canonical"] = {
             "status": "pass",
             "detail": "; ".join(parsed_page.canonicals[:3]),
-            "hrefs": parsed_page.canonicals,
+            "hrefs": canonical_hrefs,
         }
     else:
         checks["canonical"] = {
@@ -261,19 +326,20 @@ def inspect_target(
             "hrefs": [],
         }
 
+    threshold_ms = int(max_time_ms if max_time_ms is not None else slow_response_ms)
     if fetched["source"] == "url" and fetched["total_ms"] is not None:
         total_ms = float(fetched["total_ms"])
         ttfb_ms = float(fetched["ttfb_ms"] or 0.0)
-        slow = total_ms > float(slow_response_ms)
+        slow = total_ms > float(threshold_ms)
         checks["response_time"] = {
             "status": "warn" if slow else "pass",
             "detail": (
                 f"TTFB {ttfb_ms:.1f} ms; total {total_ms:.1f} ms "
-                f"(threshold {slow_response_ms} ms)."
+                f"(threshold {threshold_ms} ms)."
             ),
             "ttfb_ms": round(ttfb_ms, 1),
             "total_ms": round(total_ms, 1),
-            "threshold_ms": int(slow_response_ms),
+            "threshold_ms": threshold_ms,
         }
     else:
         checks["response_time"] = {
@@ -281,7 +347,7 @@ def inspect_target(
             "detail": "Response time applies only to HTTP(S) targets.",
             "ttfb_ms": None,
             "total_ms": None,
-            "threshold_ms": int(slow_response_ms),
+            "threshold_ms": threshold_ms,
         }
 
     if check_llms_txt_flag:
@@ -295,14 +361,9 @@ def inspect_target(
                 "detail": "The optional llms.txt check requires an HTTP(S) URL.",
             }
 
-    summary = {
-        "passed": sum(1 for item in checks.values() if item["status"] == "pass"),
-        "failed": sum(1 for item in checks.values() if item["status"] == "fail"),
-        "warnings": sum(1 for item in checks.values() if item["status"] == "warn"),
-        "not_applicable": sum(1 for item in checks.values() if item["status"] == "not_applicable"),
-    }
-
-    return {
+    robots = _robots_state(parsed_page.meta_robots, fetched["x_robots_tag"])
+    spa_shell = _spa_shell_state(parsed_page)
+    result = {
         "tool": "gsa-site-check",
         "version": __version__,
         "target": target,
@@ -310,13 +371,76 @@ def inspect_target(
         "http_status": fetched["http_status"],
         "final_url": fetched["final_url"],
         "fetched_at_utc": fetched["fetched_at_utc"],
+        "redirect_chain": fetched["redirect_chain"],
+        "title": parsed_page.title,
+        "meta_robots": parsed_page.meta_robots,
+        "x_robots_tag": fetched["x_robots_tag"],
+        "robots": robots,
+        "canonical": {
+            "present": bool(primary_canonical),
+            "href": primary_canonical,
+            "hrefs": canonical_hrefs,
+            "self_canonical": self_canonical,
+        },
+        "h1": {
+            "count": h1_count,
+            "first": parsed_page.h1_texts[0][:200] if parsed_page.h1_texts else "",
+        },
+        "meta_description": {
+            "present": bool(description),
+            "content": description,
+            "length": len(description),
+        },
+        "json_ld": {
+            "block_count": schema["block_count"],
+            "valid_blocks": schema["valid_blocks"],
+            "invalid_blocks": len(schema["invalid_blocks"]),
+            "invalid_messages": schema["invalid_blocks"],
+            "types": schema["types"],
+        },
+        "spa_shell": spa_shell,
         "timings": {
             "ttfb_ms": round(fetched["ttfb_ms"], 1) if fetched["ttfb_ms"] is not None else None,
             "total_ms": round(fetched["total_ms"], 1) if fetched["total_ms"] is not None else None,
         },
         "checks": checks,
-        "summary": summary,
+        "summary": {
+            "passed": sum(1 for item in checks.values() if item["status"] == "pass"),
+            "failed": sum(1 for item in checks.values() if item["status"] == "fail"),
+            "warnings": sum(1 for item in checks.values() if item["status"] == "warn"),
+            "not_applicable": sum(1 for item in checks.values() if item["status"] == "not_applicable"),
+        },
     }
+
+    schema_enabled = bool(check_schema_consistency_flag or check_sameas)
+    if schema_enabled:
+        result["schema_consistency"] = check_schema_consistency(
+            parsed_page,
+            json_ld_values,
+            check_sameas=check_sameas,
+            timeout=timeout,
+            user_agent=user_agent,
+        )
+
+    if check_ai_bots_flag:
+        if fetched["source"] == "url":
+            result["ai_bots"] = check_ai_bots(
+                fetched["final_url"] or target,
+                timeout=timeout,
+                user_agent=user_agent,
+                bot_delay_ms=bot_delay_ms,
+            )
+        else:
+            from .ai_bots import AUTHORIZED_USE_WARNING, CAVEAT
+            result["ai_bots"] = {
+                "enabled": True,
+                "authorized_use_warning": AUTHORIZED_USE_WARNING,
+                "caveat": CAVEAT,
+                "status": "not_applicable",
+                "detail": "The AI-bot edge probe requires an HTTP(S) URL.",
+            }
+
+    return result
 
 
 def render_markdown(result: dict) -> str:
@@ -327,6 +451,29 @@ def render_markdown(result: dict) -> str:
         f"- Final URL: {result['final_url']}",
         f"- HTTP status: {result['http_status'] if result['http_status'] is not None else 'n/a'}",
         f"- Fetched at UTC: {result['fetched_at_utc']}",
+    ]
+    if result.get("title"):
+        lines.append(f"- Title: {result['title']}")
+    if result.get("redirect_chain"):
+        lines.append("- Redirect chain: " + " -> ".join(
+            f"{item.get('status')} {item.get('url')} -> {item.get('location')}"
+            for item in result["redirect_chain"]
+        ))
+    robots = result.get("robots") or {}
+    lines.append(
+        "- Robots: "
+        + (", ".join(robots.get("directives") or []) or "no indexing directives")
+    )
+    lines.append(
+        "- Canonical: "
+        + str(result.get("canonical", {}).get("href") or "none")
+        + (
+            f" (self: {result.get('canonical', {}).get('self_canonical')})"
+            if result.get("canonical", {}).get("present")
+            else ""
+        )
+    )
+    lines += [
         "",
         "| Check | Status | Detail |",
         "|---|---|---|",
@@ -335,5 +482,90 @@ def render_markdown(result: dict) -> str:
         label = CHECK_LABELS.get(key, key)
         detail = str(item.get("detail", "")).replace("|", "\\|").replace("\n", " ")
         lines.append(f"| {label} | {item.get('status', '').upper()} | {detail} |")
+
+    if result.get("spa_shell", {}).get("warning"):
+        lines += [
+            "",
+            f"**SPA-shell warning:** script/visible-text ratio {result['spa_shell']['ratio']} "
+            f"({result['spa_shell']['script_count']} script tag(s), "
+            f"{result['spa_shell']['visible_text_chars']} visible text chars).",
+        ]
+
+    schema = result.get("schema_consistency")
+    if schema:
+        lines += ["", "## Schema consistency", ""]
+        if schema.get("warnings"):
+            for warning in schema["warnings"]:
+                lines.append(f"- WARN: {warning['message']}")
+        else:
+            lines.append("No schema consistency warnings.")
+        same_as = schema.get("same_as") or {}
+        if same_as.get("enabled"):
+            lines += ["", "| sameAs URL | Method | HTTP | Redirects | Block codes |", "|---|---|---:|---|---|"]
+            for item in same_as.get("checked") or []:
+                redirects = len(item.get("redirects") or [])
+                lines.append(
+                    f"| {item.get('url')} | {item.get('method')} | {item.get('http_status')} | "
+                    f"{redirects} | {', '.join(item.get('block_codes') or []) or '-'} |"
+                )
+            if same_as.get("skipped"):
+                lines.append(f"\n{same_as['skipped']} sameAs URL(s) skipped by the 5-URL cap.")
+
+    ai_bots = result.get("ai_bots")
+    if ai_bots and ai_bots.get("enabled"):
+        lines += [
+            "",
+            "## AI bot edge probe",
+            "",
+            f"**{ai_bots.get('authorized_use_warning', '')}**",
+            "",
+            f"Caveat: {ai_bots.get('caveat', '')}",
+            "",
+        ]
+        if ai_bots.get("status") == "not_applicable":
+            lines.append(ai_bots.get("detail", "Not applicable."))
+        else:
+            lines += [
+                "| Group | Bot | robots.txt | HTTP | Edge trap | Note |",
+                "|---|---|---|---|---|---|",
+            ]
+            for bot in ai_bots.get("bots") or []:
+                robots_info = bot.get("robots") or {}
+                http_info = bot.get("http") or {}
+                robots_text = "Allow" if robots_info.get("allowed") else "Disallow"
+                http_text = (
+                    str(http_info.get("status"))
+                    if bot.get("sent_http")
+                    else "not sent (robots-only)"
+                )
+                if bot.get("sent_http") and http_info.get("block_codes"):
+                    http_text += " " + ",".join(http_info["block_codes"])
+                lines.append(
+                    f"| {bot.get('group')} | {bot.get('bot')} | {robots_text} | {http_text} | "
+                    f"{bot.get('edge_trap')} | {bot.get('note', '')} |"
+                )
+
+    if result.get("findings") and not result.get("diff"):
+        lines += [
+            "",
+            "## Findings",
+            "",
+            "| Severity | Code | Message |",
+            "|---|---|---|",
+        ]
+        for finding in result["findings"]:
+            message = str(finding.get("message", "")).replace("|", "\\|").replace("\n", " ")
+            lines.append(f"| {finding.get('severity', '').upper()} | {finding.get('code', '')} | {message} |")
+
+    if result.get("diff"):
+        diff = result["diff"]
+        lines += ["", "## Deploy contract diff", ""]
+        if not diff.get("findings"):
+            lines.append("No regressions detected.")
+        else:
+            lines += ["| Severity | Code | Message |", "|---|---|---|"]
+            for finding in diff.get("findings") or []:
+                message = str(finding.get("message", "")).replace("|", "\\|").replace("\n", " ")
+                lines.append(f"| {finding.get('severity', '').upper()} | {finding.get('code', '')} | {message} |")
     lines.append("")
     return "\n".join(lines)
