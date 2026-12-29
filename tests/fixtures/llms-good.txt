@@ -1,0 +1,8 @@
+# Example Site
+
+> Synthetic demo llms.txt fixture.
+
+## Pages
+
+- [Home](https://example.test/)
+- [About](https://example.test/about/)

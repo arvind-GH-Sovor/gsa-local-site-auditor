@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gsa-local-site-auditor"
+version = "0.1.0"
+description = "Single-page technical inspection CLI for H1, meta description, JSON-LD schema, canonical, response time and optional llms.txt."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "GSA Growth contributors" }]
+keywords = ["seo", "site-audit", "cli", "llms-txt", "json-ld"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Internet :: WWW/HTTP",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.scripts]
+gsa-site-check = "gsa_site_check.cli:main"
+
+[tool.setuptools]
+packages = ["gsa_site_check"]

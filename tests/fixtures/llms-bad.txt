@@ -1,0 +1,2 @@
+Example Site
+This synthetic llms.txt fixture has no Markdown heading and no link.
