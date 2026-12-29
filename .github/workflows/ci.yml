@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -39,10 +39,16 @@ jobs:
           fail-on: error
           summary: "true"
 
-      - name: Verify Markdown action outputs and step summary
+      - name: Verify Markdown action outputs and summary file
         run: |
           test "${{ steps.markdown.outputs.exit-code }}" = "0"
           test -z "${{ steps.markdown.outputs.sarif-file }}"
+          test -s "$RUNNER_TEMP/gsa-site-check-summary.md"
+          grep -q "Site check" "$RUNNER_TEMP/gsa-site-check-summary.md"
+
+      - name: Validate direct GITHUB_STEP_SUMMARY write
+        run: |
+          python3 -m gsa_site_check tests/fixtures/good.html --format markdown --summary-out "$RUNNER_TEMP/direct-summary.md" --github-step-summary > /dev/null
           test -s "$GITHUB_STEP_SUMMARY"
           grep -q "Site check" "$GITHUB_STEP_SUMMARY"
 
