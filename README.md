@@ -6,6 +6,8 @@
 
 `gsa-site-check` inspects one URL or local HTML file, saves/compares a small deploy contract, and returns JSON, Markdown or SARIF 2.1.0. Python 3.9+ standard library only; MIT licensed.
 
+Created and maintained by [Arvind Jadli](https://orcid.org/0009-0002-5555-015X) at GSA Growth.
+
 ## Quick start: deploy-contract diff
 
 ```bash

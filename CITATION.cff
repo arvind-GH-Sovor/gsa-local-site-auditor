@@ -8,7 +8,10 @@ license: MIT
 repository-code: "https://github.com/arvind-GH-Sovor/gsa-local-site-auditor"
 url: "https://github.com/arvind-GH-Sovor/gsa-local-site-auditor"
 authors:
-  - name: "GSA Growth"
+  - family-names: "Jadli"
+    given-names: "Arvind"
+    affiliation: "GSA Growth"
+    orcid: "https://orcid.org/0009-0002-5555-015X"
 keywords:
   - seo
   - aeo
